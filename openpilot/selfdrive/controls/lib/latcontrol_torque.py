@@ -108,10 +108,14 @@ class LatControlTorque(LatControl):
                                                      desired_curvature, measured_curvature, steer_limited_by_safety, output_torque)
 
       pid_log.active = True
-      pid_log.p = float(self.pid.p)
-      pid_log.i = float(self.pid.i)
-      pid_log.d = float(self.pid.d)
-      pid_log.f = float(self.pid.f)
+      # Pacifica tune: when NNLC or jerk-aware control produced the output, log that controller's PI terms
+      # instead of the unused base PID, so drive logs show what actually steered.
+      ext_active = getattr(self.extension, '_nnlc_enabled', False) or getattr(self.extension, '_jerk_aware_enabled', False)
+      logged_pid = self.extension._pid if ext_active else self.pid
+      pid_log.p = float(logged_pid.p)
+      pid_log.i = float(logged_pid.i)
+      pid_log.d = float(logged_pid.d)
+      pid_log.f = float(logged_pid.f)
       pid_log.output = float(-output_torque) # TODO: log lat accel?
       pid_log.actualLateralAccel = float(measurement)
       pid_log.desiredLateralAccel = float(setpoint)
