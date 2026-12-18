@@ -32,8 +32,6 @@ LP_FILTER_CUTOFF_HZ = 1.2
 JERK_LOOKAHEAD_SECONDS = 0.19
 JERK_GAIN = 0.3
 LAT_ACCEL_REQUEST_BUFFER_SECONDS = 1.0
-CURVE_HOLD_DEADBAND = 0.25  # m/s^2 of overshoot forgiven in a curve (Pacifica tune)
-CURVE_HOLD_BP = [0.4, 0.8]  # |desired lat accel| over which the curve hold fades in
 VERSION = 1
 
 class LatControlTorque(LatControl):
@@ -51,12 +49,6 @@ class LatControlTorque(LatControl):
     self.jerk_filter = FirstOrderFilter(0.0, 1 / (2 * np.pi * LP_FILTER_CUTOFF_HZ), self.dt)
 
     self.extension = LatControlTorqueExt(self, CP, CP_SP, CI)
-
-    # Pacifica tune: the Pacifica's rack holds its angle when torque drops (stiction), so the PID and the
-    # friction term keep cutting torque in a curve until the wheel breaks free and unwinds, then lunges back.
-    # In a curve, forgive a small overshoot (wheel turned slightly more than asked) instead of unloading,
-    # and forgive all of it while the driver is pushing in the curve direction.
-    self.hold_curve_load = CP.brand == 'chrysler'
 
   def update_torque_parameters(self, latAccelFactor, latAccelOffset, friction):
     self.torque_params.latAccelFactor = latAccelFactor
@@ -88,16 +80,6 @@ class LatControlTorque(LatControl):
     expected_lateral_accel = self.lat_accel_request_buffer[-delay_frames]
     setpoint = expected_lateral_accel
     error = setpoint - measurement
-
-    if self.hold_curve_load:
-      curve_dir = float(np.sign(setpoint))
-      overshoot = curve_dir * (measurement - setpoint)  # > 0: car is turning more than asked, same direction
-      curve_weight = float(np.interp(abs(setpoint), CURVE_HOLD_BP, [0., 1.]))
-      if overshoot > 0. and curve_weight > 0.:
-        # Chrysler steeringTorque has the opposite sign of lateral accel (negative = driver steering left)
-        driver_helping = CS.steeringPressed and np.sign(CS.steeringTorque) == -curve_dir
-        forgiven = overshoot if driver_helping else min(overshoot, CURVE_HOLD_DEADBAND)
-        error += curve_dir * forgiven * curve_weight
 
     lookahead_idx = int(np.clip(-delay_frames + self.lookahead_frames, -self.lat_accel_request_buffer_len+1, -2))
     raw_lateral_jerk = (self.lat_accel_request_buffer[lookahead_idx+1] - self.lat_accel_request_buffer[lookahead_idx-1]) / (2 * self.dt)
