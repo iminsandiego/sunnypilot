@@ -33,6 +33,9 @@ JERK_LOOKAHEAD_SECONDS = 0.19
 JERK_GAIN = 0.3
 LAT_ACCEL_REQUEST_BUFFER_SECONDS = 1.0
 VERSION = 1
+# Pacifica tune: the Pacifica's rack sticks, and the stock proportional gain (about 1.5 at 47 mph) turns a small
+# mid-curve overshoot into a large torque cut, then a lunge when the rack breaks loose. Use 20% less P on Chrysler.
+CHRYSLER_KP_SCALE = 0.8
 
 class LatControlTorque(LatControl):
   def __init__(self, CP, CP_SP, CI, dt):
@@ -40,7 +43,8 @@ class LatControlTorque(LatControl):
     self.torque_params = CP.lateralTuning.torque.as_builder()
     self.torque_from_lateral_accel = CI.torque_from_lateral_accel()
     self.lateral_accel_from_torque = CI.lateral_accel_from_torque()
-    self.pid = PIDController([INTERP_SPEEDS, KP_INTERP], KI, rate=1/self.dt)
+    kp_interp = [kp * CHRYSLER_KP_SCALE for kp in KP_INTERP] if CP.brand == 'chrysler' else KP_INTERP
+    self.pid = PIDController([INTERP_SPEEDS, kp_interp], KI, rate=1/self.dt)
     self.update_limits()
     self.steering_angle_deadzone_deg = self.torque_params.steeringAngleDeadzoneDeg
     self.lat_accel_request_buffer_len = int(LAT_ACCEL_REQUEST_BUFFER_SECONDS / self.dt)
