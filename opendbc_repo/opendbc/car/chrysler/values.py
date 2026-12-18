@@ -117,6 +117,10 @@ class CarControllerParams:
       self.STEER_DELTA_DOWN = 4
       self.STEER_MAX = 250  # TODO: Some CUSW will go to 261, some not quite, exact boundaries not yet determined
     else:
+      # Pacifica tune: send LKAS at 100 Hz (as jvePilot did on Pacifica for years) so torque can ramp twice
+      # as fast with the same per-message step. Panda limits are unchanged: max_rate_up/down 3 per message, and
+      # 100 Hz * 3 = 75 per 250 ms stays under max_rt_delta 112. CUSW cars already steer at 100 Hz.
+      self.STEER_STEP = 1  # 100 Hz
       self.STEER_DELTA_UP = 3
       self.STEER_DELTA_DOWN = 3
       self.STEER_MAX = 261  # higher than this faults the EPS
