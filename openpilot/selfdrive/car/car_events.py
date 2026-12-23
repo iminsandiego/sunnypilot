@@ -13,6 +13,10 @@ EventName = log.OnroadEvent.EventName
 NetworkLocation = structs.CarParams.NetworkLocation
 
 
+# Frames for controlsd to request steering again once a fault clears, before we treat lateral as off
+STEER_RESUME_FRAMES = int(0.1 / DT_CTRL)
+
+
 class CarEvents:
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
@@ -22,11 +26,22 @@ class CarEvents:
     self.no_steer_warning = False
     self.silent_steer_warning = True
 
-  def update(self, CS: car.CarState, CS_prev: car.CarState, CC: car.CarControl):
+    # The angle steering EPS on Hyundai/Kia/Genesis drops assist after ~0.5 s of high column torque, so the driver
+    # is usually pressing when it happens and the common logic below stays quiet. Assist can also stay off after the fault clears, while the wheel is
+    # outside of the angle limits.
+    self.warn_steer_lost = CP.brand == 'hyundai' and CP.steerControlType == structs.CarParams.SteerControlType.angle
+    self.steer_lost = False
+    self.steer_not_requested_frames = 0
+
+  def update(self, CS: car.CarState, CS_prev: car.CarState, CC: car.CarControl, CO: car.CarOutput):
     if self.CP.brand in ('body', 'mock'):
       return Events()
 
     events = self.create_common_events(CS, CS_prev)
+
+    if self.warn_steer_lost and self.update_steer_lost(CS, CC, CO):
+      if not events.has(EventName.steerTempUnavailable) and not events.has(EventName.steerTempUnavailableSilent):
+        events.add(EventName.steerTempUnavailableSilent)
 
     if self.CP.brand == 'chrysler':
       # Low speed steer alert hysteresis logic
@@ -95,6 +110,21 @@ class CarEvents:
       #   events.add(EventName.steerTimeLimit)
 
     return events
+
+  def update_steer_lost(self, CS: car.CarState, CC: car.CarControl, CO: car.CarOutput) -> bool:
+    """True from a temporary steering fault until we are steering again, or lateral control is turned off."""
+    self.steer_not_requested_frames = 0 if CC.latActive or CS.steerFaultTemporary else self.steer_not_requested_frames + 1
+
+    if CS.standstill:
+      self.steer_lost = False
+    elif CS.steerFaultTemporary:
+      self.steer_lost = True
+    elif CC.latActive and CO.actuatorsOutput.torqueOutputCan > 0:
+      self.steer_lost = False
+    elif self.steer_not_requested_frames > STEER_RESUME_FRAMES:
+      self.steer_lost = False
+
+    return self.steer_lost
 
   def create_common_events(self, CS: structs.CarState, CS_prev: car.CarState):
     events = Events()
